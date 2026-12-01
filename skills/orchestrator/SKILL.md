@@ -128,6 +128,45 @@ secret scanning and push protection are enabled on both repos as the second net;
 `RELEASE_STATUS=unverified` and let the run finish. A missed notification is
 recoverable; a killed pipeline is not.
 
+## Step 12 — the public announcement (broadcast-only channel)
+
+One message per release, sent by a **dedicated** bot to a public Telegram
+channel. The channel does the fan-out, so there is no subscriber list, no
+polling, no webhook, no always-on process and nothing to rate-limit (a channel
+is one-way by design: readers cannot answer).
+
+- **Never reuse the profile/gateway bot.** That one has Hermes behind it; anyone
+  who wrote to it would be talking to the agent. A separate bot from @BotFather,
+  added to the channel as admin with "Post messages" (else Telegram says 403).
+- Credentials in the profile `.env`, never in the repo (it is public):
+  `TELEGRAM_PUBLIC_BOT_TOKEN`, `TELEGRAM_PUBLIC_CHANNEL` (`-100…` or `@name`).
+- **Gated on `RELEASE_STATUS=success`.** Sending the public "today's edition"
+  while the site still serves yesterday's is the one thing this channel must
+  never do; anything else stays silent (the internal notification explains why).
+- The story count is read **off the rendered page** (`--page`), not recomputed,
+  so the channel can never print a different number than the site's masthead.
+  `count_stories()` mirrors render.py's formula as the fallback.
+- `announce_telegram.py` refreshes Telegram's constraints in one place: caption
+  1024 chars (photo) / 4096 (text), HTML escaping of `&`/`<` in headlines,
+  truncation that never cuts an HTML entity in half, local file upload (10 MB)
+  instead of a URL (5 MB), `429` honoured via `parameters.retry_after`, and a
+  text-only fallback when the photo is rejected. Exit 2 on missing config, 1 on
+  send failure (non-fatal to the run), 0 on success.
+
+### 🔴 `set -e` + `VAR=$(cmd)`: the silence trap
+`run.sh` runs under `set -euo pipefail`. A bare `VAR=$(cmd)` whose command exits
+non-zero **aborts the entire run** — which is exactly what the guard does on a
+violation (exit 1). So a detected credential killed the pipeline *silently*
+instead of unstaging, skipping the push and notifying. The fix is one `||`:
+
+```bash
+RC=0
+OUT=$(cmd 2>&1) || RC=$?     # the `||` makes it a compound: set -e stays quiet
+```
+
+Rule for every non-zero-exit helper called from run.sh this way (guard, announce):
+capture with `|| RC=$?`, never plain assignment.
+
 ## Why sequential scouts (changed 2026-07-28)
 
 Scouts used to run 3-up in parallel phases. That works against a distributed

@@ -1004,8 +1004,13 @@ git add -A
 GUARD_LINE=""
 PUSH_BLOCKED=false
 if [ -f "$SCRIPT_DIR/core/secret_guard.py" ]; then
-    GUARD_OUT=$(python3 "$SCRIPT_DIR/core/secret_guard.py" "$DEPLOY_DIR" 2>&1)
-    GUARD_RC=$?
+    # `|| GUARD_RC=$?` is load-bearing: run.sh runs under `set -e`, and a bare
+    # `VAR=$(cmd)` whose command exits non-zero ABORTS the entire run — which is
+    # precisely what the guard does on a violation (exit 1). Without the `||`,
+    # a detected credential would kill the pipeline silently instead of
+    # unstaging, skipping the push, and telling anyone about it.
+    GUARD_RC=0
+    GUARD_OUT=$(python3 "$SCRIPT_DIR/core/secret_guard.py" "$DEPLOY_DIR" 2>&1) || GUARD_RC=$?
     if [ -n "$GUARD_OUT" ]; then
         printf '%s\n' "$GUARD_OUT" | sed 's/^/  /' | tee -a "$LOGFILE"
     fi
@@ -1212,3 +1217,39 @@ case "$RELEASE_STATUS" in
 esac
 notify "$HEADLINE — ${ED_KEPT:-?} stories, $IMG_COUNT illustrations, ${WIRE_COUNT:-0} wire, in ${RUN_MIN}m.${EXTRAS:+ Degraded:$EXTRAS.}$GUARD_LINE $RELEASE_LINE
 https://luxintenebris.news/?ed=$NEXT_ISSUE"
+
+# ── Step 12: public announcement on the Telegram channel ───────
+# Broadcast-only: ONE message per release, sent by a dedicated bot to a channel
+# that does the fan-out. No subscriber list, no polling, no webhook, no
+# always-on process, no rate limiting — and a channel is one-way by design, so
+# readers cannot answer (which is what was asked for).
+#
+# Deliberately gated on a VERIFIED release. Sending the public "today's edition"
+# while the site still serves yesterday's is the one thing this channel must
+# never do — RELEASE_STATUS=success is exactly that distinction, so anything
+# else stays silent (the internal notification already explains why).
+#
+# Credentials live in the profile .env, never in the repo (it is public):
+#   TELEGRAM_PUBLIC_BOT_TOKEN=...   TELEGRAM_PUBLIC_CHANNEL=-100... / @name
+# The bot must be a channel admin with "Post messages", else Telegram answers 403.
+echo "[step 12] public announcement..."
+PUB_TOK=$(grep -m1 '^TELEGRAM_PUBLIC_BOT_TOKEN=' "$TG_ENV" 2>/dev/null | cut -d= -f2- | tr -d '"' || true)
+PUB_CHAN=$(grep -m1 '^TELEGRAM_PUBLIC_CHANNEL=' "$TG_ENV" 2>/dev/null | cut -d= -f2- | tr -d '"' || true)
+if [ -z "$PUB_TOK" ] || [ -z "$PUB_CHAN" ]; then
+    echo "  - canale pubblico non configurato — saltato (TELEGRAM_PUBLIC_BOT_TOKEN / TELEGRAM_PUBLIC_CHANNEL)"
+elif [ "$RELEASE_STATUS" != "success" ]; then
+    echo "  - release non verificata ($RELEASE_STATUS) — NON pubblico sul canale"
+else
+    PUB_ARGS=(--edition "$V2_DIR/edition.json" --site-url "https://luxintenebris.news")
+    # Read the count off the page we just deployed: the channel must never print
+    # a different number than the site's masthead.
+    [ -f "$OUTPUT_DIR/index.html" ] && PUB_ARGS+=(--page "$OUTPUT_DIR/index.html")
+    PUB_IMG="$IMAGES_DIR/lead_${TODAY}.jpg"
+    [ -f "$PUB_IMG" ] && PUB_ARGS+=(--image "$PUB_IMG")
+    [ "${SKIP_PODCAST:-false}" = false ] && PUB_ARGS+=(--podcast)
+    PUB_RC=0
+    PUB_OUT=$(TELEGRAM_PUBLIC_BOT_TOKEN="$PUB_TOK" TELEGRAM_PUBLIC_CHANNEL="$PUB_CHAN" \
+        python3 "$SCRIPT_DIR/core/announce_telegram.py" "${PUB_ARGS[@]}" 2>&1) || PUB_RC=$?
+    [ -n "$PUB_OUT" ] && printf '%s\n' "$PUB_OUT" | sed 's/^/  /' | tee -a "$LOGFILE"
+    [ "$PUB_RC" -eq 0 ] || echo "  ⚠ annuncio pubblico NON pubblicato (non fatale: il sito è comunque online)"
+fi
