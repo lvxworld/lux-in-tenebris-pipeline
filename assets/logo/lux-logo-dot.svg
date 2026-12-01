@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Lux in Tenebris — AI dispatches from the dark">
+  <title>Lux in Tenebris</title>
+  <g>
+    <defs>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f0a23c" stop-opacity=".24"/>
+      <stop offset="45%" stop-color="#ff6b35" stop-opacity=".09"/>
+      <stop offset="100%" stop-color="#f0a23c" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="disc" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f0a23c"/>
+      <stop offset="100%" stop-color="#ff6b35"/>
+    </linearGradient>
+    <radialGradient id="vignette" cx="50%" cy="44%" r="74%">
+      <stop offset="0%" stop-color="#16161a"/>
+      <stop offset="100%" stop-color="#0e0e10"/>
+    </radialGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#vignette)"/>
+  <circle cx="512" cy="470" r="430" fill="url(#glow)"/>
+  <g transform="translate(0.00,189.97)">
+    <path d="M 316.07,517.13 L 120.13,522.26 L 125.38,447.30 L 318.69,479.65 Z" fill="#f0a23c" fill-opacity="0.45"/>
+    <path d="M 327.82,444.96 L 143.64,377.93 L 175.99,310.11 L 344.00,411.05 Z" fill="#f0a23c" fill-opacity="0.57"/>
+    <path d="M 365.20,382.13 L 218.41,252.25 L 273.37,201.01 L 392.68,356.50 Z" fill="#f0a23c" fill-opacity="0.70"/>
+    <path d="M 423.02,337.36 L 334.04,162.73 L 403.95,135.19 L 457.98,323.59 Z" fill="#f0a23c" fill-opacity="0.82"/>
+    <path d="M 493.21,316.90 L 474.43,121.80 L 549.57,121.80 L 530.79,316.90 Z" fill="#f0a23c" fill-opacity="0.95"/>
+    <path d="M 566.02,323.59 L 620.05,135.19 L 689.96,162.73 L 600.98,337.36 Z" fill="#f0a23c" fill-opacity="0.82"/>
+    <path d="M 631.32,356.50 L 750.63,201.01 L 805.59,252.25 L 658.80,382.13 Z" fill="#f0a23c" fill-opacity="0.70"/>
+    <path d="M 680.00,411.05 L 848.01,310.11 L 880.36,377.93 L 696.18,444.96 Z" fill="#f0a23c" fill-opacity="0.57"/>
+    <path d="M 705.31,479.65 L 898.62,447.30 L 903.87,522.26 L 707.93,517.13 Z" fill="#f0a23c" fill-opacity="0.45"/>
+    <path d="M 354.0,512.0 A 158.0,158.0 0 0 1 670.0,512.0 Z" fill="url(#disc)"/>
+    <rect x="120.0" y="510.5" width="784.0" height="3" fill="#ece6dc"/>
+  </g>
+  </g>
+</svg>
