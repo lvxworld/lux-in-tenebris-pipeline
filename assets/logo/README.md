@@ -21,6 +21,8 @@ Fonts: Newsreader 700 (`--serif`) for the wordmark, Inter (`--sans`) for the tag
 The level is declared in the generator, never implied: losing an element is a
 decision, and a mark that cannot be read is worse than one that is not there.
 
+`preview.png` shows the whole ladder at once.
+
 Regenerate after any change:
 
     python3 scripts/core/make_logo.py
