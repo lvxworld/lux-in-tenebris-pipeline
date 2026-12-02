@@ -17,8 +17,8 @@
     </radialGradient>
   </defs>
   <rect width="1024" height="1024" fill="url(#vignette)"/>
-  <circle cx="512" cy="424" r="316" fill="url(#glow)"/>
-  <g transform="translate(0.00,-0.75)">
+  <circle cx="512" cy="423.719" r="316" fill="url(#glow)"/>
+  <g transform="translate(0.00,-0.28)">
     <path d="M 408.18,417.83 L 300.37,411.43 L 302.38,392.30 L 409.17,408.45 Z" fill="#f0a23c" fill-opacity="0.45"/>
     <path d="M 411.73,396.38 L 307.61,367.70 L 313.56,349.41 L 414.65,387.41 Z" fill="#f0a23c" fill-opacity="0.52"/>
     <path d="M 419.67,376.14 L 323.78,326.44 L 333.40,309.78 L 424.38,367.97 Z" fill="#f0a23c" fill-opacity="0.59"/>

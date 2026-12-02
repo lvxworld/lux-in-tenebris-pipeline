@@ -18,6 +18,28 @@ Fonts: Newsreader 700 (`--serif`) for the wordmark, Inter (`--sans`) for the tag
 | `lux-logo-mark.svg` + `-180.png` | 180px | sun + name (tagline dropped: texture, not text) |
 | `lux-logo-dot.svg` + `favicon-128/64.png` | favicon | sun alone (hairline serifs and 1px rules cannot survive 64px) |
 
+## Typographic-only variants (`*-nomark`)
+
+Same lockups with the **sun removed and nothing else touched**: identical name,
+sizes, rule-double, tagline and dateline. Available for the badge (1024/512),
+the compact badge (256) and the wordmark (2000).
+
+    lux-logo-badge-nomark.svg   → lux-logo-nomark-1024.png / -512.png
+    lux-logo-badge-compact-nomark.svg → lux-logo-nomark-256.png
+    lux-logo-wordmark-nomark.svg → lux-logo-wordmark-nomark.png
+
+Without the sun there is no `dot` level: that level *is* the mark.
+
+Two things change with the sun gone, both computed rather than eyeballed: the
+halo re-anchors on the wordmark's optical centre (a fixed glow coordinate pooled
+below the type and read as the ghost of the deleted mark), and the dateline moves
+from `--muted` to `--type-dim` because it now carries the bottom of the
+composition instead of sitting under it.
+
+**The dateline is present on the master badge and absent on the 256 badge and on
+the wordmark. That is the size ladder, not an oversight** — at 256px it renders
+around 4px, which is a smudge.
+
 The level is declared in the generator, never implied: losing an element is a
 decision, and a mark that cannot be read is worse than one that is not there.
 

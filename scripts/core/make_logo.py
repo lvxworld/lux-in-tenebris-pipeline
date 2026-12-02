@@ -26,6 +26,7 @@ import pathlib
 import sys
 
 from fontTools.misc.transform import Transform
+from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
@@ -61,8 +62,16 @@ class Face:
         self.upem = self.font["head"].unitsPerEm
         self.cmap = self.font.getBestCmap() or {}
         self.glyphset = self.font.getGlyphSet()
-        os2 = self.font.get("OS/2")
-        self.cap = getattr(os2, "sCapHeight", 0) or int(self.upem * 0.70)
+        # cap height from the real ink of the capital, not from sCapHeight: the
+        # OS/2 value carries side bearings and overshoot, and every millimetre of
+        # error in it becomes an off-centre logo
+        bp = BoundsPen(self.glyphset)
+        gn = self.cmap.get(ord("H")) or self.cmap.get(ord("L"))
+        if gn:
+            self.glyphset[gn].draw(bp)
+            self.cap = bp.bounds[3] if bp.bounds else int(self.upem * 0.70)
+        else:
+            self.cap = int(self.upem * 0.70)
 
     def _adv(self, ch: str, size: float, tracking: float) -> float:
         if ch == " ":
@@ -74,6 +83,28 @@ class Face:
 
     def cap_height(self, size: float) -> float:
         return self.cap * size / self.upem
+
+    def ink_box(self, s: str, size: float) -> tuple[float, float]:
+        """Exact ink top and bottom of this run, as offsets from the baseline.
+
+        Measured from the glyphs actually drawn, not from a single capital: the
+        tallest letter in 'LVX IN TENEBRIS' is not necessarily the 'H' I sampled,
+        and a 2px error in the box is a logo that sits 2px off centre.
+        """
+        scale = size / self.upem
+        tops, bots = [], []
+        for ch in s:
+            gn = self.cmap.get(ord(ch))
+            if not gn:
+                continue
+            bp = BoundsPen(self.glyphset)
+            self.glyphset[gn].draw(bp)
+            if bp.bounds:
+                bots.append(bp.bounds[1] * scale)
+                tops.append(bp.bounds[3] * scale)
+        if not tops:
+            return -self.cap_height(size), 0.0
+        return -max(tops), -min(bots)
 
     def measure(self, text: str, size: float, tracking: float = 0.0) -> float:
         return sum(self._adv(c, size, tracking) for c in text)
@@ -125,12 +156,14 @@ class Canvas:
             return f'<g transform="translate({dx:.2f},{dy:.2f})">\n    {inner}\n  </g>'
         return f'<g>\n    {inner}\n  </g>'
 
+    def centring(self) -> tuple[float, float]:
+        """The translate that centres the union bbox in the canvas."""
+        x0, y0, x1, y1 = self.bbox()
+        return ((self.w - (x1 - x0)) / 2 - x0, (self.h - (y1 - y0)) / 2 - y0)
+
     def centred_group(self) -> str:
         """Centre the union bbox in the canvas — equal margins, both axes."""
-        x0, y0, x1, y1 = self.bbox()
-        dx = (self.w - (x1 - x0)) / 2 - x0
-        dy = (self.h - (y1 - y0)) / 2 - y0
-        return self.translate(dx, dy)
+        return self.translate(*self.centring())
 
 
 def sun(canvas: Canvas, cx: float, horizon: float, r_disc: float, r_in: float,
@@ -171,11 +204,14 @@ def diamond(canvas: Canvas, cx: float, cy: float, r: float, fill: str, op: float
 
 
 def text(canvas: Canvas, face: Face, s: str, size: float, x: float, baseline: float,
-         fill: str, tracking: float = 0.0, cap_top: bool = True) -> float:
+         fill: str, tracking: float = 0.0) -> float:
     d = face.paths(s, size, x, baseline, tracking)
     width = face.measure(s, size, tracking)
-    top = baseline - face.cap_height(size) if cap_top else baseline - size * 0.72
-    canvas.add((x, top, x + width, baseline + size * 0.04), f'<path d="{d}" fill="{fill}"/>')
+    # the declared box is the real ink of the glyphs drawn, so the canvas centring
+    # is exact instead of approximately right
+    top_off, bot_off = face.ink_box(s, size)
+    canvas.add((x, baseline + top_off, x + width, baseline + bot_off),
+               f'<path d="{d}" fill="{fill}"/>')
     return width
 
 
@@ -206,7 +242,7 @@ def svg_wrap(w: float, h: float, body: str) -> str:
             f'  <title>Lux in Tenebris</title>\n  <g>\n  {body}\n  </g>\n</svg>\n')
 
 
-def badge(level: str = "full") -> str:
+def badge(level: str = "full", mark: bool = True) -> str:
     """Square badge in four declared levels:
 
       full     sun + name + tagline + dateline   → 1024/512, where the micro-line reads
@@ -215,11 +251,16 @@ def badge(level: str = "full") -> str:
       dot      sun alone, fewer and fatter rays   → 128/64, where hairline serifs and
                                                    1px rules cannot survive at all
 
+    `mark=False` drops the sun and keeps the typographic lockup identical:
+    name, rule-double, tagline, dateline — same sizes, same spacing.
+
     The level is declared rather than implied so no size silently ships an
     illegible element.
     """
     if level not in ("full", "compact", "mark", "dot"):
         raise ValueError(f"livello sconosciuto: {level}")
+    if level == "dot" and not mark:
+        raise ValueError("il livello 'dot' È il mark: non ha senso senza")
     size = 1024.0
     serif, sans = Face("newsreader"), Face("inter")
     c = Canvas(size, size)
@@ -232,8 +273,9 @@ def badge(level: str = "full") -> str:
             spread=172, ray_w=11.0, horizon_half=392)
         return svg_wrap(size, size, defs(size, size, 470, 430) + "\n  " + c.centred_group())
 
-    sun(c, cx, horizon, r_disc=82, r_in=104, r_out=212, count=15,
-        spread=168, ray_w=5.2, horizon_half=250)
+    if mark:
+        sun(c, cx, horizon, r_disc=82, r_in=104, r_out=212, count=15,
+            spread=168, ray_w=5.2, horizon_half=250)
 
     # nameplate: two lines, "TENEBRIS" in --lux exactly as .nameplate .lux does
     target, track = 636.0, 0.055
@@ -262,12 +304,21 @@ def badge(level: str = "full") -> str:
 
     if level == "full":
         text(c, sans, "EST. MMXXVI", 19.0,
-             cx - sans.measure("EST. MMXXVI", 19.0, 19.0 * 0.34) / 2, 888, MUTED, 19.0 * 0.34)
+             cx - sans.measure("EST. MMXXVI", 19.0, 19.0 * 0.34) / 2, 888, TYPE_DIM, 19.0 * 0.34)
 
-    return svg_wrap(size, size, defs(size, size, horizon, 316) + "\n  " + c.centred_group())
+    # The glow is anchored to what it is meant to be light FROM, computed after
+    # the centring translate: a fixed glow coordinate drifts off the sun (it sat
+    # 38px low) and, once the sun is gone, reads as the ghost of the deleted mark
+    dx, dy = c.centring()
+    if mark:
+        glow_cy, glow_r = horizon + dy, 316.0
+    else:
+        glow_cy, glow_r = (604 - serif.cap_height(s) + 706) / 2 + dy, 300.0
+    return svg_wrap(size, size, defs(size, size, glow_cy, glow_r) + "\n  "
+                    + c.translate(dx, dy))
 
 
-def wordmark() -> str:
+def wordmark(mark: bool = True) -> str:
     w, h = 2000.0, 520.0
     serif, sans = Face("newsreader"), Face("inter")
     c = Canvas(w, h)
@@ -292,7 +343,7 @@ def wordmark() -> str:
     # the rule spans the WHOLE lockup so it shares one axis with the tagline:
     # a rule centred on the text while the tagline is centred on the lockup
     # leaves the two centres 70px apart, which reads as sloppiness
-    lockup_x0 = text_x - mark_gap - mark_w
+    lockup_x0 = text_x - mark_gap - mark_w if mark else text_x
     lockup_x1 = text_x + total
     c.add((lockup_x0, baseline + 44, lockup_x1, baseline + 47),
           f'<rect x="{lockup_x0:g}" y="{baseline + 44:g}" width="{lockup_x1 - lockup_x0:.1f}" height="3" fill="{TYPE}"/>')
@@ -308,11 +359,15 @@ def wordmark() -> str:
     diamond(c, tag_x - 52, baseline + 104, 9, LUX)
     diamond(c, tag_x + tw + 52, baseline + 104, 9, LUX)
 
-    sun(c, mark_cx, mark_horizon, r_disc=mark_r_disc, r_in=44, r_out=r_out, count=11,
-        spread=150, ray_w=6.0, horizon_half=mark_w / 2)
+    if mark:
+        sun(c, mark_cx, mark_horizon, r_disc=mark_r_disc, r_in=44, r_out=r_out, count=11,
+            spread=150, ray_w=6.0, horizon_half=mark_w / 2)
 
-    glow_cy = h / 2
-    return svg_wrap(w, h, defs(w, h, glow_cy, 250) + "\n  " + c.centred_group())
+    # halo anchored on the wordmark's own optical centre, computed after the
+    # centring translate, so it stays behind the type in both variants
+    dx, dy = c.centring()
+    return svg_wrap(w, h, defs(w, h, (baseline - cap / 2) + dy, 250) + "\n  "
+                    + c.translate(dx, dy))
 
 
 def main() -> int:
@@ -323,6 +378,10 @@ def main() -> int:
         "lux-logo-mark.svg": badge("mark"),
         "lux-logo-dot.svg": badge("dot"),
         "lux-logo-wordmark.svg": wordmark(),
+        # typographic-only: same lockups with the sun removed, nothing else touched
+        "lux-logo-badge-nomark.svg": badge("full", mark=False),
+        "lux-logo-badge-compact-nomark.svg": badge("compact", mark=False),
+        "lux-logo-wordmark-nomark.svg": wordmark(mark=False),
     }
     for name, svg in logos.items():
         (OUT_DIR / name).write_text(svg)
@@ -343,6 +402,10 @@ def main() -> int:
         ("lux-logo-dot.svg", "lux-favicon-128.png", 128),
         ("lux-logo-dot.svg", "lux-favicon-64.png", 64),
         ("lux-logo-wordmark.svg", "lux-logo-wordmark.png", 2000),
+        ("lux-logo-badge-nomark.svg", "lux-logo-nomark-1024.png", 1024),
+        ("lux-logo-badge-nomark.svg", "lux-logo-nomark-512.png", 512),
+        ("lux-logo-badge-compact-nomark.svg", "lux-logo-nomark-256.png", 256),
+        ("lux-logo-wordmark-nomark.svg", "lux-logo-wordmark-nomark.png", 2000),
     ):
         cairosvg.svg2png(url=str(OUT_DIR / src), write_to=str(OUT_DIR / dst), output_width=width)
         print(f"  ✓ {dst}  {width}px")
