@@ -82,13 +82,17 @@ responds, Castor pushes back, Luna counters — each in their own voice.
 
 - **Read `issue_no` from edition.json** — never hardcode it. Use `read_file` to
   get `/tmp/v2/edition.json` and parse `data["issue_no"]` for the metadata.
-- **Always set TTS provider to xai** before generating. Switch back to `edge` after done.
-  Use `terminal` to run: `hermes config set tts.provider xai --profile luke`
+- **Provider is `xai`** — set once in config (`hermes config set tts.provider xai --profile luke`),
+  and run.sh step 7 grants the `tts` toolset so `text_to_speech` is actually callable. **Never
+  switch to ElevenLabs**: the voices are xAI (see pitfall 3).
+- Per-line voice switching (the tool takes no voice parameter):
+  `hermes config set tts.xai.voice_id castor --profile luke` → generate → same for `luna`.
+  Both are real xAI voices; `castor` and `luna` are custom clones (an invalid id 404s).
 - Generate 6 clips in alternating order, then concat with ffmpeg
 - **Duration target: 50-75 seconds.** If longer than 75s, reduce dialogue lines.
 - **Save ffmpeg output** to `/tmp/v2/podcasts/lead_<date_iso>.ogg`
 - **Create dir** `/tmp/v2/podcasts/` before writing
-- **After generation**, restore TTS provider: `hermes config set tts.provider edge --profile luke`
+- **Leave the provider on `xai`** — do not restore `edge`; the pill is the main TTS consumer here.
 - **Write metadata** to `/tmp/v2/podcast_meta.json` with `ogg_rel_path` relative to deploy dir root (e.g. `"podcasts/lead_2026-07-08.ogg"`)
 - **Duration from ffprobe:** after concat, get actual duration with:
   ```bash
@@ -129,23 +133,29 @@ stuck for longer than that with no progress in the log at all:
 - Kill the hanging `run.sh` process
 - Complete deploy manually — see `references/podcast-pill-production-fixes.md`
 
-### 3. `text_to_speech` is often NOT callable from the pipeline session — use the ElevenLabs API directly
+### 3. Voices are xAI — use the tool, never substitute another provider
 
-**Observed 2026-10-23 and 2026-10-28:** the pipeline's podcast agent spends its whole turn arguing with itself about whether the tool exists (the log ends with *"The `text_to_speech` tool is a direct tool in this session's toolset — invoking it now for line 1 (Castor)…"*) and exits having produced **zero clips**. `run.sh` then logs `- podcast meta not found, skipping` and the edition ships with no pill at all — silently, because nothing errors. On 10-23 the xAI path also returned `403 Team is not authorized` on `api.x.ai/v1/audio/speech`.
+**Root cause, fixed 2026-12-05:** the agent could not call `text_to_speech` because run.sh launched
+it with `-t file,terminal`, a toolset list that does not include `tts`. The agent then spent its
+turn arguing with itself about whether the tool existed and produced **zero clips** (observed
+10-23/10-28); the workaround at the time was the ElevenLabs HTTP API, which is why this section
+used to document it. run.sh now passes `-t file,terminal,tts`, so **the tool is available — use it,
+with `provider: xai`.**
 
-**Working recipe (proven both days, ~4 s for all six clips) — call the ElevenLabs HTTP API directly:**
-```
-POST https://api.elevenlabs.io/v1/text-to-speech/<voice_id>
-  headers: {"xi-api-key": <ELEVENLABS_API_KEY from ~/.hermes/.env>, "Content-Type": "application/json", "Accept": "audio/mpeg"}
-  body:    {"text": <line>, "model_id": "eleven_turbo_v2_5",
-            "voice_settings": {"stability": 0.3, "similarity_boost": 0.75}}
+- **ElevenLabs is not a fallback:** that key is at 91 credits and a six-line pill needs ~500, so it
+  ships empty audio. edge-tts is broken on this box (403 handshake, expired TrustedClientToken).
+- **Voices:** `castor` (Castor) and `luna` (Luna), switched with
+  `hermes config set tts.xai.voice_id <name> --profile luke`. Verified 2026-12-05 that the two are
+  genuinely distinct: the same sentence rendered 3 s / 22784 B as castor and 4 s / 23962 B as luna.
+  They are custom clones — xAI's five built-in voices are eve, ara, rex, sal, leo.
+- **An invalid voice id 404s** (`https://api.x.ai/v1/tts`), so a silent fallback to a default voice
+  would not go unnoticed. If both characters ever sound the same, check the voice ids first.
+- **The xAI call returns `.ogg`/Opus directly** — no mp3 → wav → ogg transcode step, just concat.
+- **If the tool is genuinely missing, stop and report it in the log.** Never substitute a different
+  provider: that changes the voices the edition ships with and hides the failure.
 
-  Roger   = CwhRBWXzGAHq8TQ4Fs17  -> Castor (realist)
-  Jessica = cgSgspJ2msm6clMCkdW9  -> Luna   (contrarian)
-```
-Six alternating lines (~2 sentences each) land at 55-70 s. Then: `ffmpeg -i line.mp3 -acodec pcm_s16le -ar 44100 -ac 1 line.wav` → concat demuxer → `-acodec libvorbis -aq 4 lead_<date>.ogg` → `ffprobe` duration → write `/tmp/v2/podcast_meta.json` (`ogg_rel_path`, `duration_sec`, `date_iso`, `issue_no` from edition.json) → `inject_podcast_pill.py` on `/tmp/v2/output/index.html` → copy the ogg **and** index.html into the deploy dir, commit, push.
-
-**A missing pill is silent:** verify with `grep -c podcast-pill index.html` on the rendered page (0 = no player) plus a live `curl` on the ogg URL.
+**A missing pill is silent:** verify with `grep -c 'class="podcast-pill"' index.html` on the
+rendered page (0 = no player) plus a live `curl` on the ogg URL.
 
 ### 4. Issue counter from edition.json, not assumption
 The metadata `issue_no` MUST come from `data["issue_no"]` in the current
@@ -159,6 +169,13 @@ or trim each line to 1 sentence. The pill is a teaser, not a full podcast.
 
 ## Injection (post-process)
 
+**Under run.sh, do NOT run this yourself.** run.sh step 7 injects the pill into
+`/tmp/v2/output/index.html` as soon as you write `podcast_meta.json`, and step 10 deploys the page.
+Your job ends at the audio file + the metadata. Injecting and pushing on your own duplicates the
+pill (two injections into the same page shipped two players on 2026-12-05) and pushes a page that
+is missing whatever run.sh has not injected yet — on 2026-12-05 that page went live without its wire
+ticker for ~8 minutes. The commands below are for a manual hotfix outside the pipeline only.
+
 The podcast pill is NOT part of the template or render.py. It is injected by a standalone script AFTER render:
 
 ```bash
@@ -167,6 +184,14 @@ python3 ~/.hermes/profiles/luke/scripts/v2/inject/inject_podcast_pill.py \
     "podcasts/lead_<date_iso>.ogg" \
     <duration_sec> \
     --output /tmp/v2/output/index.html
+```
+
+The injector is **idempotent**: it strips its own previous blocks before injecting, so running it
+twice leaves one pill (and replaces a stale pill instead of stacking it). If you touch
+`inject_podcast_pill.py`, run its regression test first:
+
+```bash
+python3 scripts/inject/test_idempotency.py
 ```
 
 The injector:

@@ -13,9 +13,17 @@ Example:
     python3 inject_podcast_pill.py /tmp/v2/output/index.html podcasts/lead_2026-07-08.ogg 119
 """
 
+import re
 import sys
 import json
 from pathlib import Path
+
+# Markers that identify OUR OWN blocks. Only these are touched by strip_existing():
+# nothing else on the page is ever removed.
+CSS_OPEN = "/* ── Podcast Pill (inline player)"
+CSS_CLOSE = "/* ── End Podcast Pill"
+JS_MARK = "togglePodcast"
+PILL_MARK = '<div class="podcast-pill">'
 
 
 def make_podcast_pill_html(ogg_rel_path: str, duration_sec: int, model: str = "") -> str:
@@ -219,8 +227,73 @@ def make_podcast_js() -> str:
 </script>"""
 
 
+def _balanced_div_end(html: str, start: int) -> int | None:
+    """End index of the <div> starting at `start`, counting nested divs."""
+    depth = 0
+    for m in re.finditer(r"<div\b|</div>", html[start:]):
+        if m.group(0) == "</div>":
+            depth -= 1
+            if depth == 0:
+                return start + m.end()
+        else:
+            depth += 1
+    return None
+
+
+def _own_spans(html: str) -> list[tuple[str, int, int]]:
+    """Spans of every block this script injected before (css / markup / js)."""
+    spans: list[tuple[str, int, int]] = []
+    for m in re.finditer(re.escape("<style>"), html):
+        end = html.find("</style>", m.start())
+        if end == -1:
+            continue
+        end += len("</style>")
+        block = html[m.start():end]
+        if CSS_OPEN in block and CSS_CLOSE in block:
+            spans.append(("css", m.start(), end))
+    for m in re.finditer(re.escape(PILL_MARK), html):
+        end = _balanced_div_end(html, m.start())
+        if end is not None:
+            spans.append(("markup", m.start(), end))
+    for m in re.finditer(re.escape("<script"), html):
+        end = html.find("</script>", m.start())
+        if end == -1:
+            continue
+        end += len("</script>")
+        if JS_MARK in html[m.start():end]:
+            spans.append(("js", m.start(), end))
+    return spans
+
+
+def strip_existing(html_content: str) -> tuple[str, dict]:
+    """Remove every podcast-pill block already present on the page.
+
+    Why this exists: run.sh step 7 calls this script AND the podcast-pill agent
+    is told to call it too, so it runs more than once on the same page. Appending
+    blindly shipped a live page with two players, two CSS blocks and two JS
+    blocks (2026-12-05). Strip-then-inject makes N calls end in exactly one pill,
+    and a stale pill (yesterday's audio) is replaced instead of stacked.
+
+    Only blocks carrying our own markers are removed; anything else is untouched.
+    """
+    spans = _own_spans(html_content)
+    removed = {"css": 0, "markup": 0, "js": 0}
+
+    ordered = sorted(spans, key=lambda s: s[1])
+    for (_, _, prev_end), (_, start, _) in zip(ordered, ordered[1:]):
+        if start < prev_end:
+            raise ValueError("blocchi podcast-pill sovrapposti: non rimuovo nulla")
+
+    for kind, start, end in sorted(spans, key=lambda s: s[1], reverse=True):
+        html_content = html_content[:start] + html_content[end:]
+        removed[kind] += 1
+    return html_content, removed
+
+
 def inject_podcast(html_content: str, ogg_rel_path: str, duration_sec: int, model: str = "") -> str:
-    """Inject podcast pill, CSS, and JS into the rendered HTML."""
+    """Inject podcast pill, CSS, and JS into the rendered HTML (idempotent)."""
+    html_content, _ = strip_existing(html_content)
+
     # 1. Inject CSS before </head>
     css_block = f"<style>\n{make_podcast_css().strip()}\n</style>"
     html_content = html_content.replace("</head>", f"{css_block}\n</head>", 1)
@@ -273,13 +346,17 @@ def main():
         sys.exit(1)
 
     content = html_path.read_text(encoding="utf-8")
-    result = inject_podcast(content, ogg_rel_path, duration_sec, model)
+    # strip first (reporting what the previous injection left behind), then inject;
+    # inject_podcast() strips again as its own guard, which is a no-op here
+    stripped, replaced = strip_existing(content)
+    result = inject_podcast(stripped, ogg_rel_path, duration_sec, model)
 
     output_path.write_text(result, encoding="utf-8")
 
     print(json.dumps({
         "status": "ok",
         "injected": True,
+        "replaced_previous": replaced,
         "output": str(output_path),
         "ogg": ogg_rel_path,
         "duration_sec": duration_sec,

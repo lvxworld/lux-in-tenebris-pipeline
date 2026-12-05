@@ -53,3 +53,16 @@ For today's live site (already published): edit the two live HTML files in the d
 - `git add -A` in deploy dir picks up stray files → check diff before commit.
 - The live domain is `luxintenebris.news`; `luxintenebris.news`
   returns 301. Always verify on the custom domain with `-L` or directly.
+- **Anything injected twice shows up twice on the live page** (two podcast players, two wire
+  tickers). Fix by re-running the injector on the live HTML — it strips its own previous blocks
+  first, so re-running heals a duplicate instead of adding another one:
+  ```bash
+  ogg=$(grep -o 'podcasts/lead_[^"]*' index.html | head -1)
+  dur=$(grep -o '<span class="pill-duration">[0-9]*' index.html | head -1 | tr -dc 0-9)
+  python3 scripts/inject/inject_podcast_pill.py index.html "$ogg" "${dur:-60}" \
+      --output index.html        # report shows replaced_previous: {css,markup,js}
+  ```
+  Verify with `grep -c 'class="podcast-pill"' index.html` → must be 1.
+- **A podcast agent must never commit the page itself.** On 2026-12-05 the pill agent pushed
+  `index.html` on its own and it went live without the wire ticker for ~8 minutes, because run.sh
+  had not injected the ticker yet. run.sh injects and deploys; the agent writes audio + metadata.

@@ -784,8 +784,9 @@ if [ "$SKIP_PODCAST" = false ]; then
 Today is $TODAY. Issue #$NEXT_ISSUE.
 Read $V2_DIR/edition.json. Generate Castor/Luna dialogue from lead.
 Produce TTS audio, concat with ffmpeg, write metadata to $V2_DIR/podcast_meta.json.
-Use text_to_speech tool. Use terminal for ffmpeg. ENGLISH ONLY." \
-        --profile "$PROFILE" -s podcast-pill -t file,terminal -m "$PIPELINE_MODEL" --provider "$PIPELINE_PROVIDER" -Q --yolo \
+Use the text_to_speech tool (provider xai, voices castor/luna). Use terminal for ffmpeg. ENGLISH ONLY.
+Do NOT inject the pill and do NOT commit or push: run.sh injects and deploys after you." \
+        --profile "$PROFILE" -s podcast-pill -t file,terminal,tts -m "$PIPELINE_MODEL" --provider "$PIPELINE_PROVIDER" -Q --yolo \
         >>"$LOG_DIR/podcast_${TODAY}.log" 2>&1 || true
 
     # Check if it failed due to credits (own signal, independent of images)
