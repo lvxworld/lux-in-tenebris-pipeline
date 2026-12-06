@@ -71,10 +71,12 @@ a{ color:inherit; text-decoration:none; }
 .masthead .ears span{ flex:1; }
 .masthead .ears .left{ text-align:left; }
 .masthead .ears .right{ text-align:right; }
+.masthead .ears .ar:hover{ color:var(--lux); }
+.masthead .ears .tg-ico{ width:11px; height:11px; vertical-align:-1.5px; margin-right:4px; }
 .nameplate{
   font-family:var(--serif); font-weight:700;
   font-size:clamp(40px, 9vw, 96px); line-height:.92; letter-spacing:.01em;
-  margin:2px 0 4px; color:var(--type);
+  margin:.2em 0 4px; color:var(--type);
 }
 .nameplate .lux{ color:var(--lux); }
 .rule-double{
@@ -322,6 +324,13 @@ a{ color:inherit; text-decoration:none; }
   .item, .item:nth-child(3n+1), .item:nth-child(2n+1){ padding:18px 0; border-left:0; border-top:1px solid var(--rule); }
   .item:first-child{ border-top:0; padding-top:0; }
   .qh-list{ grid-template-columns:1fr; }
+  /* Masthead ears: on phones the four nav links must wrap as whole items,
+     centered — never mid-item (an icon stranded from its label looks broken). */
+  .masthead .ears{ flex-wrap:wrap; justify-content:center; row-gap:2px; padding:12px 2px 8px; }
+  .masthead .ears span{ flex:1 1 100%; }
+  .masthead .ears .left{ display:none; }
+  .masthead .ears .right{ text-align:center; line-height:1.9; }
+  .masthead .ears .right a{ white-space:nowrap; }
 }
 
 /* =================== ACCESSIBILITY =================== */
