@@ -72,6 +72,8 @@ a{ color:inherit; text-decoration:none; }
 .masthead .ears .left{ text-align:left; }
 .masthead .ears .right{ text-align:right; }
 .masthead .ears .ar:hover{ color:var(--lux); }
+.masthead .ears .tg{ color:var(--lux); border:1px solid var(--rule-strong); border-radius:3px; padding:1px 8px; }
+.masthead .ears .tg:hover{ border-color:var(--lux-soft); }
 .masthead .ears .tg-ico{ width:11px; height:11px; vertical-align:-1.5px; margin-right:4px; }
 .nameplate{
   font-family:var(--serif); font-weight:700;
