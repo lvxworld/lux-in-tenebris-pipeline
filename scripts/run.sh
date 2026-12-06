@@ -1233,6 +1233,8 @@ https://luxintenebris.news/?ed=$NEXT_ISSUE"
 # Credentials live in the profile .env, never in the repo (it is public):
 #   TELEGRAM_PUBLIC_BOT_TOKEN=...   TELEGRAM_PUBLIC_CHANNEL=-100... / @name
 # The bot must be a channel admin with "Post messages", else Telegram answers 403.
+# When today's podcast exists it is sent as a playable SECOND message (sendAudio,
+# converted to mp3); when it does not, the caption carries no podcast mention.
 echo "[step 12] public announcement..."
 PUB_TOK=$(grep -m1 '^TELEGRAM_PUBLIC_BOT_TOKEN=' "$TG_ENV" 2>/dev/null | cut -d= -f2- | tr -d '"' || true)
 PUB_CHAN=$(grep -m1 '^TELEGRAM_PUBLIC_CHANNEL=' "$TG_ENV" 2>/dev/null | cut -d= -f2- | tr -d '"' || true)
@@ -1247,7 +1249,12 @@ else
     [ -f "$OUTPUT_DIR/index.html" ] && PUB_ARGS+=(--page "$OUTPUT_DIR/index.html")
     PUB_IMG="$IMAGES_DIR/lead_${TODAY}.jpg"
     [ -f "$PUB_IMG" ] && PUB_ARGS+=(--image "$PUB_IMG")
-    [ "${SKIP_PODCAST:-false}" = false ] && PUB_ARGS+=(--podcast)
+    # The podcast is attached only when the file actually exists on disk — never
+    # on the SKIP_PODCAST flag alone. On a day the pill failed (e.g. xAI out of
+    # credits) the caption must not advertise a podcast the channel cannot play.
+    PUB_AUDIO="$V2_DIR/podcasts/lead_${TODAY}.ogg"
+    [ -f "$PUB_AUDIO" ] || PUB_AUDIO="$V2_DIR/podcasts/lead_${TODAY}.mp3"
+    [ -f "$PUB_AUDIO" ] && PUB_ARGS+=(--audio "$PUB_AUDIO")
     PUB_RC=0
     PUB_OUT=$(TELEGRAM_PUBLIC_BOT_TOKEN="$PUB_TOK" TELEGRAM_PUBLIC_CHANNEL="$PUB_CHAN" \
         python3 "$SCRIPT_DIR/core/announce_telegram.py" "${PUB_ARGS[@]}" 2>&1) || PUB_RC=$?

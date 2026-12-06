@@ -30,7 +30,9 @@ import html
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import time
 
 CAPTION_LIMIT = 1024
@@ -122,6 +124,16 @@ def count_from_page(path: str):
 
 
 def build_caption(ed: dict, site: str, image: bool = True, stories=None, podcast=False) -> str:
+    """Build the channel caption.
+
+    Newspaper-style layout using only what Telegram's HTML parse mode allows
+    (b, i, u, s, a, code, blockquote): a masthead with a double rule, a unified
+    dateline, an uppercase kicker above a bold headline, a meta line and a CTA.
+    No fonts, colours, letter-spacing or <hr> exist in Telegram, so the "newspaper"
+    look is carried by type hierarchy and rules, nothing else.
+
+    All operator-facing strings are ENGLISH (the channel is public and English).
+    """
     issue = ed.get("issue_no") or ""
     date_human = ed.get("date_human") or ed.get("date_iso") or ""
     lead = ed.get("lead") or {}
@@ -132,29 +144,72 @@ def build_caption(ed: dict, site: str, image: bool = True, stories=None, podcast
     sections = ed.get("sections") or {}
     n_sections = len(sections) if isinstance(sections, (dict, list)) else 0
 
-    head = f"🗞 <b>LVX IN TENEBRIS</b> — No. {esc(issue)}"
-    sub = f"<i>AI dispatches · {esc(date_human)}</i>"
+    # No rules: the ━ glyph wraps on mobile and breaks the layout, so the
+    # masthead + dateline carry the hierarchy on their own.
+    masthead = "🗞️ <b>LVX IN TENEBRIS</b>"
+    dateline = f"<i>AI dispatches · {esc(date_human)} · No. {esc(issue)}</i>"
+    head_block = f"{masthead}\n{dateline}"
 
-    body_parts = []
+    blocks = [head_block]
+
     if title:
-        line = f"<b>{esc(title)}</b>"
+        # Kicker (section) in uppercase above the headline — newspaper convention.
+        # Uppercase BEFORE escaping: uppercasing '&amp;' would yield the invalid
+        # entity '&AMP;' and Telegram would reject the caption.
+        head_lines = []
         if kicker:
-            line += f"\n{esc(kicker)}"
-        body_parts.append(line)
+            head_lines.append(f"<i>{esc(kicker.upper())}</i>")
+        head_lines.append(f"<b>{esc(title)}</b>")
+        blocks.append("\n".join(head_lines))
 
     meta = [f"{stories} stories"]
     if n_sections:
-        meta.append(f"{n_sections} sezioni")
+        meta.append(f"{n_sections} sections")
     if podcast:
         meta.append("🎧 Podcast Pill")
-    body_parts.append(" · ".join(meta))
+    blocks.append(" · ".join(meta))
 
-    link = f'▶️ <a href="{site}/?ed={esc(issue)}">Leggi l\'edizione</a>'
+    blocks.append(f'▶️ <a href="{site}/?ed={esc(issue)}">Read the full edition</a>')
 
-    caption = "\n\n".join([head + "\n" + sub] + body_parts + [link])
+    caption = "\n\n".join(blocks)
     if len(caption) > CAPTION_LIMIT:
         caption = safe_cut(caption, CAPTION_LIMIT + 1)  # +1 leaves room for the ellipsis
     return caption
+
+
+def to_mp3(path: str) -> str:
+    """Telegram's sendAudio accepts mp3/m4a only. The podcast pill is an .ogg
+    (Vorbis or Opus), so convert it to mp3 with ffmpeg; if the file is already
+    mp3/m4a, or ffmpeg is unavailable, return what we have ('' means 'give up').
+    """
+    ext = os.path.splitext(path)[1].lower()
+    if ext in (".mp3", ".m4a"):
+        return path
+    out = os.path.join(tempfile.gettempdir(),
+                       "lux_podcast_" + os.path.basename(path).rsplit(".", 1)[0] + ".mp3")
+    try:
+        subprocess.run(
+            ["ffmpeg", "-y", "-v", "error", "-i", path,
+             "-acodec", "libmp3lame", "-b:a", "128k", "-ac", "1", out],
+            check=True, timeout=120,
+        )
+        return out if os.path.isfile(out) else ""
+    except Exception:
+        return ""
+
+
+def probe_duration(path: str):
+    """Duration in whole seconds via ffprobe, or None if it cannot be read."""
+    try:
+        res = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", path],
+            capture_output=True, text=True, timeout=30,
+        )
+        val = (res.stdout or "").strip()
+        return int(float(val)) if val else None
+    except Exception:
+        return None
 
 
 def parse_retry_after(payload: dict, headers) -> int:
@@ -195,11 +250,48 @@ def call_api(api_base, token, method, *, data, files=None, timeout=30, sleep=tim
         code = payload.get("error_code") or resp.status_code
         if code == 429 and attempt < MAX_ATTEMPTS:
             wait = parse_retry_after(payload, resp.headers)
-            print(f"  ⏳ Telegram 429 — retry in {wait}s (tentativo {attempt})")
+            print(f"  ⏳ Telegram 429 — retry in {wait}s (attempt {attempt})")
             sleep(wait)
             continue
         return False, payload
     return False, {"error": "retry esauriti"}
+
+
+def _send_audio(args, ed, audio_path: str) -> None:
+    """Send the podcast as a playable second message (Telegram renders an inline
+    audio player with title/performer/duration).
+
+    Best-effort by design: the announcement is ALREADY published at this point, so
+    any failure here is reported and swallowed — it must never turn a delivered
+    release into a failed run.
+    """
+    issue = ed.get("issue_no") or ""
+    mp3 = to_mp3(audio_path)
+    if not mp3:
+        print("announce: ⚠ podcast audio could not be converted to mp3 — skipped")
+        return
+    dur = probe_duration(mp3)
+    data = {
+        "chat_id": args.channel,
+        "title": f"Lux in Tenebris — Podcast Pill · No. {issue}".strip(),
+    }
+    if dur:
+        data["duration"] = str(dur)
+    try:
+        with open(mp3, "rb") as fh:
+            ok, payload = call_api(
+                args.api_base, args.token, "sendAudio",
+                data=data, files={"audio": ("podcast.mp3", fh, "audio/mpeg")},
+            )
+    except OSError as exc:
+        print(f"announce: ⚠ podcast audio could not be opened: {exc}")
+        return
+    if ok:
+        res = payload.get("result") or {}
+        mid = res.get("message_id") if isinstance(res, dict) else "?"
+        print(f"announce: ✓ podcast published (message_id={mid}, {dur or '?'}s)")
+    else:
+        print(f"announce: ⚠ sendAudio rejected ({payload.get('error_code') or ''} {payload.get('description') or payload.get('error')}) — announcement stands")
 
 
 def main(argv=None) -> int:
@@ -209,7 +301,8 @@ def main(argv=None) -> int:
     ap.add_argument("--site-url", default=SITE_URL)
     ap.add_argument("--stories", default=None, help="override the story count with this number")
     ap.add_argument("--page", default="", help="rendered index.html: read the story count from it (preferred)")
-    ap.add_argument("--podcast", action="store_true", help="mention the Podcast Pill")
+    ap.add_argument("--podcast", action="store_true", help="(deprecated) the mention now follows --audio")
+    ap.add_argument("--audio", default="", help="podcast audio file (ogg/mp3): sent as a playable second message")
     ap.add_argument("--token", default=os.environ.get("TELEGRAM_PUBLIC_BOT_TOKEN", ""))
     ap.add_argument("--channel", default=os.environ.get("TELEGRAM_PUBLIC_CHANNEL", ""))
     ap.add_argument("--api-base", default=os.environ.get("TELEGRAM_API_BASE", "https://api.telegram.org"))
@@ -219,31 +312,36 @@ def main(argv=None) -> int:
 
 def _run(args) -> int:
     if not args.edition or not os.path.isfile(args.edition):
-        print(f"announce: ✗ edizione non trovata: {args.edition}")
+        print(f"announce: ✗ edition not found: {args.edition}")
         return 2
     try:
         with open(args.edition) as fh:
             ed = json.load(fh)
     except Exception as exc:
-        print(f"announce: ✗ edition.json illeggibile: {exc}")
+        print(f"announce: ✗ edition.json unreadable: {exc}")
         return 2
 
     image = args.image if args.image and os.path.isfile(args.image) else ""
+    audio = args.audio if args.audio and os.path.isfile(args.audio) else ""
     stories = args.stories
     if not stories and args.page:
         from_page = count_from_page(args.page)
         if from_page:
             stories = from_page
+    # The podcast mention is driven by the audio actually being present, never by
+    # the flag alone: a caption advertising a podcast the channel cannot play is
+    # worse than no mention at all.
     caption = build_caption(ed, args.site_url.rstrip("/"), image=bool(image),
-                            stories=stories, podcast=args.podcast)
+                            stories=stories, podcast=bool(audio))
 
     if args.dry_run:
-        print("announce: DRY RUN — niente inviato")
-        print(f"  canale: {args.channel or '(non configurato)'}")
-        print(f"  immagine: {image or '(nessuna, solo testo)'}")
+        print("announce: DRY RUN — nothing sent")
+        print(f"  channel: {args.channel or '(not configured)'}")
+        print(f"  image: {image or '(none, text only)'}")
+        print(f"  podcast audio: {audio or '(none)'}")
         print(f"  stories: {stories or count_stories(ed)}"
-              + (" (dal sito)" if args.page and stories else " (calcolate)"))
-        print(f"  lunghezza caption: {len(caption)} caratteri (limite {CAPTION_LIMIT})")
+              + (" (from site)" if args.page and stories else " (computed)"))
+        print(f"  caption length: {len(caption)} chars (limit {CAPTION_LIMIT})")
         print("--- caption ---")
         print(caption)
         return 0
@@ -251,7 +349,7 @@ def _run(args) -> int:
     if not args.token or not args.channel:
         missing = [n for n, v in (("TELEGRAM_PUBLIC_BOT_TOKEN", args.token),
                                   ("TELEGRAM_PUBLIC_CHANNEL", args.channel)) if not v]
-        print(f"announce: ✗ configurazione mancante: {', '.join(missing)}")
+        print(f"announce: ✗ missing configuration: {', '.join(missing)}")
         return 2
 
     # Preferred: upload the file (10 MB, no dependency on Telegram fetching a URL).
@@ -265,9 +363,11 @@ def _run(args) -> int:
         if ok:
             res = payload.get("result") or {}
             chat_id = (res.get("chat") or {}).get("id") if isinstance(res, dict) else None
-            print(f"announce: ✓ foto pubblicata (message_id={res.get('message_id') if isinstance(res, dict) else '?'}, chat={chat_id or args.channel})")
+            print(f"announce: ✓ photo published (message_id={res.get('message_id') if isinstance(res, dict) else '?'}, chat={chat_id or args.channel})")
+            if audio:
+                _send_audio(args, ed, audio)
             return 0
-        print(f"announce: ⚠ sendPhoto rifiutata ({payload.get('error_code') or ''} {payload.get('description') or payload.get('error')}) — fallback a solo testo")
+        print(f"announce: ⚠ sendPhoto rejected ({payload.get('error_code') or ''} {payload.get('description') or payload.get('error')}) — falling back to text only")
 
     text = caption
     if len(text) > TEXT_LIMIT:
@@ -280,9 +380,9 @@ def _run(args) -> int:
     if ok:
         res = payload.get("result") or {}
         chat_id = (res.get("chat") or {}).get("id") if isinstance(res, dict) else None
-        print(f"announce: ✓ messaggio pubblicato (message_id={res.get('message_id') if isinstance(res, dict) else '?'}, chat={chat_id or args.channel}, solo testo)")
+        print(f"announce: ✓ message published (message_id={res.get('message_id') if isinstance(res, dict) else '?'}, chat={chat_id or args.channel}, text only)")
         return 0
-    print(f"announce: ✗ pubblicazione fallita: {payload.get('error_code') or ''} {payload.get('description') or payload.get('error')}")
+    print(f"announce: ✗ publish failed: {payload.get('error_code') or ''} {payload.get('description') or payload.get('error')}")
     return 1
 
 
