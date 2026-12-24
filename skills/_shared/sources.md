@@ -156,6 +156,52 @@ The rest of the collection (web/x_search for specific startups, funding, spin-of
 
 ---
 
+## Scout Waves & Weights — AI music + speech/voice (`scout-music`)
+**Deterministic harvester + web/x_search.** The harvester
+(`skills/scout-music/scripts/fetch_music.py`, stdlib only, no LLM) covers the
+API-shaped sources; the LLM only judges, verifies and writes.
+
+<!-- sources:scout-music:apis -->
+```json
+[
+  "https://huggingface.co/api/models?pipeline_tag=text-to-audio&sort=createdAt&direction=-1",
+  "https://huggingface.co/api/models?pipeline_tag=text-to-speech&sort=createdAt&direction=-1",
+  "https://huggingface.co/api/models?pipeline_tag=audio-to-audio&sort=createdAt&direction=-1",
+  "https://huggingface.co/api/datasets?search=music&sort=trendingScore&direction=-1",
+  "https://api.github.com/search/repositories?q=topic:music-generation+pushed:>{date}&sort=stars",
+  "https://export.arxiv.org/api/query?search_query=cat:cs.SD+AND+abs:music&sortBy=submittedDate",
+  "https://hn.algolia.com/api/v1/search_by_date?query=music%20model&tags=story"
+]
+```
+Search terms inside the harvester (also API-shaped): `music`, `song`, `singing`,
+`text-to-music`, `audio-generation`, `tts`, `voice`, `speech`,
+`speech-to-speech`, `voice-cloning`, `asr`; GitHub topics `music-generation`,
+`text-to-audio`, `audio-generation`, `tts`, `text-to-speech`,
+`speech-synthesis`, `voice-cloning`, `audio-processing`,
+`music-information-retrieval`, `source-separation`.
+
+**Editorial rules (in the skill, not here):** open weights first, ≥70% open per
+edition, at most one closed-product item, `beat: "music"` on every item.
+
+**Watchlist families** (a new release is signal 4–5):
+Music — ACE-Step / ACE-Music, YuE / YuE2, HeartMuLa, DiffRhythm, Stable Audio
+Open, MusicGen / AudioCraft, Riffusion, InspireMusic, SongGen, MelodyFlow,
+Tango 2, MAGNeT, AudioX, Mustango, MuQ, CLAP, Demucs.
+Speech & voice — Kyutai, Kokoro, Dia, Chatterbox, CSM, Zonos, Orpheus,
+Fish / OpenAudio, IndexTTS, VibeVoice, Higgs Audio, Step-Audio, Kimi-Audio,
+Qwen-TTS / Qwen-Audio, Voxtral, MOSS-TTS, ThinkSound, F5-TTS, XTTS, CosyVoice,
+Whisper / Moonshine, real-time voice conversion and isolation.
+Tooling — audio.cpp, SGLang-omni, GGUF/MLX/ONNX ports, TTS-WebUI, ComfyUI audio
+node packs, DAW integrations.
+
+**Possible expansions:** ISMIR / ICASSP proceedings pages, HF Spaces demos,
+label and DAW-vendor blogs, Bandcamp/Splice-adjacent community releases,
+`awesome-music-generation` style lists.
+
+**Not usable by curl:** `aes.org` returns 403 (skip it; a 403 is not "no news").
+
+---
+
 ## Wire Articles (`wire-articles`)
 **Direct RSS feeds** — deterministic, no LLM for stage 1.
 
@@ -221,4 +267,5 @@ AI Revolution / AI News (daily)
 | YouTube channels | 10 channels | Yes | `scout-youtube` section above |
 | Web/x_search queries | Template queries | No — in the skill's prompt | Edit that scout's `SKILL.md` |
 | Trending endpoints | GitHub/HF trending | No — canonical, not editorial | `fetch_trending.py` |
+| Audio/music/voice APIs | HF audio tags, GitHub topics, arXiv cs.SD | No — canonical, not editorial | `skills/scout-music/scripts/fetch_music.py` |
 | Concrete results | Papers, posts, funding | No — found live by the LLM | Automatic |
