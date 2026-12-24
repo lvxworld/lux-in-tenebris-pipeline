@@ -379,10 +379,10 @@ if [ "$SKIP_SCOUTS" = "1" ]; then
     ls -1 "$SCOUTS_DIR"/scout_*.json 2>/dev/null | sed 's|.*/|    |'
     # Same counters step 3 computes — the code below (line ~638) reads them and
     # `set -u` kills the run on an unbound DESK_ITEMS (hit for real 2026-10-28).
-    SCOUT_COUNT=9
+    SCOUT_COUNT=10
     DESK_ITEMS=$(python3 -c "
 import json, os
-keys = 'x research official opensource tools funding hardware youtube italia'.split()
+keys = 'x research official opensource tools funding hardware youtube italia music'.split()
 t = 0
 for k in keys:
     try:
@@ -525,10 +525,20 @@ All titles in ENGLISH, links to Italian sources. ENGLISH ONLY." \
 echo "  ✓ italia scout done"
 check_timeout
 
+# --- Waves & Weights (AI music + speech/voice) ---
+# Open-weights-first music/voice beat. Runs the deterministic harvester
+# (skills/scout-music/scripts/fetch_music.py: HuggingFace + GitHub + arXiv + HN,
+# no LLM) and then judges/verifies the candidates, so discovery costs no tokens.
+run_scout "music" "scout-music" "web,file,terminal" \
+    "You are the Waves & Weights Scout for Lux in Tenebris. $SCOUT_DATE_BRIEF
+Load skill scout-music and follow it exactly. Run its fetch_music.py harvester FIRST, read the digest, then judge and verify the candidates.
+Cover BOTH halves: AI music (song/instrumental/stem/mastering models) and speech & voice (TTS, voice cloning, speech-to-speech). Open weights take priority.
+Write the JSON array to $SCOUTS_DIR/scout_music.json using write_file. ENGLISH ONLY."
+
 # ── Step 3: Validate all scout files ────────────────────────
 echo "[step 3] validating scout files..."
 SCOUT_COUNT=0
-SCOUT_NAMES="x research official opensource tools funding hardware youtube italia"
+SCOUT_NAMES="x research official opensource tools funding hardware youtube italia music"
 for scout in $SCOUT_NAMES; do
     f="$SCOUTS_DIR/scout_${scout}.json"
     if [ -f "$f" ] && python3 -c "import json; json.load(open('$f'))" 2>/dev/null 2>&1; then
@@ -539,14 +549,14 @@ for scout in $SCOUT_NAMES; do
         SCOUT_COUNT=$((SCOUT_COUNT + 1))
     fi
 done
-echo "  ✓ $SCOUT_COUNT/9 scout files ready"
+echo "  ✓ $SCOUT_COUNT/10 scout files ready"
 
 # Milestone: the scouts are the long stretch (~90 min of the ~2h). Report what
 # actually landed on the desk, and name any scout that came back empty — a
 # timed-out scout is survivable but worth knowing about before the paper lands.
 DESK_ITEMS=$(python3 -c "
 import json, os
-keys = 'x research official opensource tools funding hardware youtube italia'.split()
+keys = 'x research official opensource tools funding hardware youtube italia music'.split()
 t = 0
 for k in keys:
     try:
@@ -560,7 +570,7 @@ EMPTY_SCOUTS=$(grep -c "✗ scout .* FAILED or TIMEOUT" "$LOGFILE" 2>/dev/null |
 if [ "${EMPTY_SCOUTS:-0}" -gt 0 ]; then
     notify "🔍 Lux #$NEXT_ISSUE — scouts done, $DESK_ITEMS items on the desk. ⚠ $EMPTY_SCOUTS scout(s) timed out and came back empty. Editor starting."
 else
-    notify "🔍 Lux #$NEXT_ISSUE — scouts done, all nine green, $DESK_ITEMS items on the desk. Editor starting."
+    notify "🔍 Lux #$NEXT_ISSUE — scouts done, all ten green, $DESK_ITEMS items on the desk. Editor starting."
 fi
 check_timeout
 fi  # end of LUX_SKIP_SCOUTS guard (steps 2-3)
@@ -1167,7 +1177,7 @@ echo "════════════════════════�
 echo "✅ V2 PIPELINE COMPLETE — $(date '+%H:%M:%S')"
 echo "  Issue:   #$NEXT_ISSUE"
 echo "  Date:    $TODAY"
-echo "  Scouts:  $SCOUT_COUNT/9"
+echo "  Scouts:  $SCOUT_COUNT/10"
 echo "  Edition: ✅ ($([ -f "$V2_DIR/edition.json" ] && echo 'generated' || echo 'failed'))"
 echo "  Wire:    ${WIRE_COUNT:-0} articles"
 echo "  Images:  $IMG_COUNT ($([ "$SKIP_IMAGES" = true ] && echo 'none generated' || echo 'generated'))"

@@ -6,7 +6,7 @@ description: "V2 editor-in-chief. Merges scout JSONs into edition.json. Run afte
 # Editor V2 — Assembly
 
 ## When to use
-After all 9 scouts have persisted their JSON to `/tmp/v2/scouts/`. The orchestrator calls you.
+After all 10 scouts have persisted their JSON to `/tmp/v2/scouts/`. The orchestrator calls you.
 
 ## Files to read
 - `/tmp/v2/scouts/scout_x.json` (array)
@@ -18,9 +18,12 @@ After all 9 scouts have persisted their JSON to `/tmp/v2/scouts/`. The orchestra
 - `/tmp/v2/scouts/scout_hardware.json` (array)
 - `/tmp/v2/scouts/scout_youtube.json` (array)
 - `/tmp/v2/scouts/scout_italia.json` (array)
+- `/tmp/v2/scouts/scout_music.json` (array — the Waves & Weights beat: AI music **and**
+  speech/voice, open-weights first. Every item carries `"beat": "music"`; that is what
+  routes it to the Waves & Weights section, so trust the field, not your own guess.)
 - `/tmp/v2/free_models.json` (**OBJECT**, `openrouter` + `opencode_zen` sub-objects, pass through
   unchanged — like `trending`, this is produced by a deterministic non-LLM fetch
-  (`fetch_free_models.py`), not one of the 9 scouts. If the file is missing, skip
+  (`fetch_free_models.py`), not one of the 10 scouts. If the file is missing, skip
   the `free_models` key entirely rather than inventing one.)
 - **`headlines_history.json`** — `$DEPLOY_DIR/headlines_history.json` (path passed in the prompt).
   Holds every headline published so far. Use it for **cross-day deduplication**
@@ -30,7 +33,7 @@ After all 9 scouts have persisted their JSON to `/tmp/v2/scouts/`. The orchestra
 ## Workflow
 
 1. Read metadata JSON → get `today`, `yesterday`, `today_human`, next issue number.
-2. Read all 9 scout files.
+2. Read all 10 scout files.
 3. **Special case for opensource:** split into `editorial` array (treat like other scouts) and `trending` object (pass through to output unchanged).
 3b. **Free models:** if `/tmp/v2/free_models.json` exists, pass its content through to the `free_models` key unchanged — same treatment as `trending`. No judgment, no rewriting, no filtering beyond what render.py already does for broken URLs.
 4. **Merge & dedup** all editorial arrays:
@@ -38,7 +41,7 @@ After all 9 scouts have persisted their JSON to `/tmp/v2/scouts/`. The orchestra
    - Discard items clearly dated outside [yesterday, today]
    - **Tag every item with its origin:** while reading, augment each item with
      `"scout_source": "<scout_name>"` (e.g., `"research"`, `"x"`, `"official"`,
-     `"tools"`, `"funding"`, `"hardware"`, `"youtube"`, `"italia"`). Opensource editorial items
+     `"tools"`, `"funding"`, `"hardware"`, `"youtube"`, `"italia"`, `"music"`). Opensource editorial items
      get `"opensource"`. This tag is used in step 5 for tiering.
 4b. **🔴 Cross-day dedup — CRITICAL** (run this BEFORE step 5):
    - **Read `headlines_history.json`** from `$DEPLOY_DIR/headlines_history.json`
@@ -79,8 +82,10 @@ After all 9 scouts have persisted their JSON to `/tmp/v2/scouts/`. The orchestra
    - **Before rating, use scout_source tags from step 4 to determine eligibility.**
    - `lead` (exactly 1): most consequential **mainstream** story.
      ✅ Eligible scout_sources: `x`, `official`, `tools`, `funding`, `hardware`, `youtube`
-     ❌ NOT eligible: `research`, `opensource` — unless the SAME story/topic ALSO
-        appears in an eligible scout (genuine cross-source mainstream coverage).
+     ❌ NOT eligible: `research`, `opensource`, `music` — unless the SAME story/topic ALSO
+        appears in an eligible scout (genuine cross-source mainstream coverage). `music`
+        items are a specialised beat: they belong in the Waves & Weights section, and only
+        climb to a top story if a mainstream outlet carried the same release.
         A paper/ML-model that exists ONLY on arXiv or GitHub is **never** lead material.
      Write `kicker` (2–4 words), headline, 2–3 sentence deck.
    - `top` (0–4): next most important. Priority to mainstream sources.
@@ -92,16 +97,21 @@ After all 9 scouts have persisted their JSON to `/tmp/v2/scouts/`. The orchestra
    - `sections` (substantive remainder): group by beat into this order:
      1. Research & Papers (research beat)
      2. Open Source & Models (opensource editorial beat)
-     3. YouTube & Video (youtube beat)
-     4. Hardware & Robotics (hardware beat)
-     5. Tools & Startups (tools beat)
-     6. Italia AI Spotlight (italia beat)
-     7. Money & Markets (funding beat)
+     3. Waves & Weights (music beat — AI music + speech/voice, open-weights first)
+     4. YouTube & Video (youtube beat)
+     5. Hardware & Robotics (hardware beat)
+     6. Tools & Startups (tools beat)
+     7. Italia AI Spotlight (italia beat)
+     8. Money & Markets (funding beat)
      Skip empty sections.
        - YouTube & Video: show if ≥2 items (collapse into quick_hits only if <2).
              - Italia AI Spotlight: show if ≥2 items (collapse into quick_hits if <2).
+             - Waves & Weights: show if ≥2 items (collapse into quick_hits if <2 — a thin
+               music/voice day is normal, and the two halves are one section).
              - All other sections: show if ≥3 items (collapse into quick_hits if <3).
      ~3–5 items per section, best first. YouTube: 2–3 items, video cards.
+     Waves & Weights: 4–6 items, interleaving music and speech/voice, open models first —
+     if the scout returned only closed products for a half, that half simply does not appear.
    - `quick_hits` (8–12): real but minor. One headline + source, no summary.
    - `trending`: pass through from opensource scout unchanged.
    - `free_models`: pass through from `/tmp/v2/free_models.json` unchanged (see step 3b).
@@ -182,6 +192,7 @@ If any match, fix them before proceeding to render. Re-run the editor with expli
   "sections": [
     {"title": "Research & Papers", "items": [ … ]},
     {"title": "Open Source & Models", "items": [ … ]},
+    {"title": "Waves & Weights", "items": [ … ]},
     …
   ],
   "trending": {
