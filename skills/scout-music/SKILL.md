@@ -62,8 +62,12 @@ If the script fails entirely, fall back to the curl commands in step 2.
   `sort=trendingScore`).
 - Datasets and training data (open-data priority):
   `https://huggingface.co/api/datasets?search=music&sort=trendingScore&direction=-1&limit=20`
-- Demos: `https://huggingface.co/spaces?search=music` — a Space is a credible primary
-  source for "the model is live and playable".
+- Demos & curiosities: `https://huggingface.co/spaces?search=music` (and `?search=voice`,
+  `?search=tts`) — a Space is a credible primary source for "the model is live and playable",
+  and it is where the genuinely odd-but-real stuff shows up (a model that sings in a dead
+  language, a browser-only stem splitter, a dataset of field recordings). These are the
+  section's "notizie/curiosità", not filler: same rule as everything else — a real artifact,
+  a number, a URL.
 - Known open-model families worth watching by name (a new release in one of these is
   automatically signal 4–5).
   **Music:** ACE-Step / ACE-Music, YuE / YuE2, HeartMuLa, DiffRhythm, Stable Audio Open,
@@ -120,6 +124,15 @@ If the script fails entirely, fall back to the curl commands in step 2.
 - Mix per edition, best first: (1) a fresh open-weights model (music or voice), (2) a paper
   that changes what models can do, (3) a runnable/quantized/tooling item, then papers and
   datasets. Interleave the two halves instead of dumping all music then all speech.
+- **Not only papers — the section is news too.** At least half of a normal edition must be
+  non-paper: releases and new versions, ports/quantizations, tooling and integrations, demos.
+  Papers are capped at ~3 items unless the day is genuinely paper-heavy.
+- **Keep one slot for a genuine curiosity** when one is real (a playable HF Space demo, a
+  model doing something odd or impressive, a strange-but-useful dataset, a local run that
+  shouldn't work but does). Requirements unchanged: a real artifact behind it, a number
+  (downloads/stars/points), and a URL. Curiosities usually surface in HF Spaces, the HN
+  threads and x_search — not on arXiv. Skip the slot when nothing real turns up: never
+  manufacture a novelty to fill it.
 - Prefer items with a **download, star, like or citation number**: a number is evidence
   that something is real. No numbers → lower signal.
 
