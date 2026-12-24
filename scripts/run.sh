@@ -529,9 +529,9 @@ check_timeout
 # Open-weights-first music/voice beat. Runs the deterministic harvester
 # (skills/scout-music/scripts/fetch_music.py: HuggingFace + GitHub + arXiv + HN,
 # no LLM) and then judges/verifies the candidates, so discovery costs no tokens.
-run_scout "music" "scout-music" "web,file,terminal" \
+run_scout "music" "scout-music" "web,x_search,file,terminal" \
     "You are the Waves & Weights Scout for Lux in Tenebris. $SCOUT_DATE_BRIEF
-Load skill scout-music and follow it exactly. Run its fetch_music.py harvester FIRST, read the digest, then judge and verify the candidates.
+Load skill scout-music and follow it exactly. Run its fetch_music.py harvester FIRST, read the digest, then judge and verify the candidates. Use x_search for the earliest open-weights signals (@_akhaliq, labs).
 Cover BOTH halves: AI music (song/instrumental/stem/mastering models) and speech & voice (TTS, voice cloning, speech-to-speech). Open weights take priority.
 Write the JSON array to $SCOUTS_DIR/scout_music.json using write_file. ENGLISH ONLY."
 
